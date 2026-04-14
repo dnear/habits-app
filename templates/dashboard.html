@@ -1,0 +1,389 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Habit Tracker{% endblock %}
+
+{% block content %}
+<!-- Date Header -->
+<div class="mb-6">
+    <div class="flex items-center justify-between">
+        <div>
+            <p class="text-sm text-gray-500 dark:text-gray-400">{{ today_weekday }}</p>
+            <h2 class="text-2xl font-bold text-gray-900 dark:text-white">{{ today_display }}</h2>
+        </div>
+        <div class="text-right">
+            <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300">
+                <i class="fas fa-trophy text-sm"></i>
+                <span class="text-sm font-semibold">{{ completed_today }}/{{ total_habits }} Done</span>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Progress Bar -->
+    <div class="mt-4">
+        <div class="flex items-center justify-between text-sm mb-1">
+            <span class="text-gray-600 dark:text-gray-400">Daily Progress</span>
+            <span class="font-semibold text-primary-600 dark:text-primary-400">{{ completion_rate }}%</span>
+        </div>
+        <div class="h-3 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+            <div class="h-full bg-gradient-to-r from-primary-500 to-primary-600 rounded-full transition-all duration-500 ease-out"
+                 style="width: {{ completion_rate }}%"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Habits List -->
+<div class="space-y-4" x-data="habitTracker()">
+    {% if habit_cards %}
+        {% for card in habit_cards %}
+        {% set habit = card.habit %}
+        
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 p-4 card-hover transition-all-300"
+             :class="{ 'ring-2 ring-green-500/50': habitStates[{{ habit.id }}]?.completed }"
+             x-data="{ 
+                 completed: {{ 'true' if card.is_completed else 'false' }}, 
+                 value: Number('{{ card.value_display }}'),
+                 streak: {{ card.current_streak }},
+                 loading: false,
+                 progressPercentage: {{ card.progress_percentage }},
+                 progressText: '{{ card.progress_text or '' }}',
+                 timerRunning: false,
+                 timerStartMs: null,
+                 timerSeconds: 0,
+                 timerInterval: null
+             }"
+             x-init="habitStates[{{ habit.id }}] = { completed: completed, value: value, streak: streak, loading: loading, progressPercentage: progressPercentage, progressText: progressText, timerRunning: timerRunning, timerStartMs: timerStartMs, timerSeconds: timerSeconds, timerInterval: timerInterval }">
+            
+            <div class="flex items-center gap-4">
+                <!-- Checkbox for checkbox type -->
+                {% if habit.habit_type == 'checkbox' %}
+                <button @click="toggleCheckbox({{ habit.id }})" 
+                        :disabled="loading"
+                        class="flex-shrink-0 w-12 h-12 rounded-xl flex items-center justify-center transition-all duration-200 touch-feedback no-select"
+                        :class="completed ? 'bg-green-500 text-white shadow-lg shadow-green-500/30' : 'bg-gray-100 dark:bg-gray-700 text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600'">
+                    <i class="fas fa-check text-lg" x-show="completed" x-transition></i>
+                    <i class="fas fa-circle text-xs opacity-30" x-show="!completed"></i>
+                </button>
+                
+                <!-- Habit Info -->
+                <div class="flex-1 min-w-0" @click="toggleCheckbox({{ habit.id }})">
+                    <h3 class="font-semibold text-gray-900 dark:text-white truncate" 
+                        :class="completed ? 'line-through opacity-60' : ''"
+                        x-text="completed ? '{{ habit.name }}' : '{{ habit.name }}'">
+                        {{ habit.name }}
+                    </h3>
+                    <div class="flex items-center gap-2 mt-1">
+                        <span class="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400">
+                            <i class="fas fa-tag text-xs"></i>
+                            {{ habit.category }}
+                        </span>
+                        <span class="inline-flex items-center gap-1 text-xs text-orange-500 dark:text-orange-400"
+                              x-show="streak > 0">
+                            <i class="fas fa-fire"></i>
+                            <span x-text="streak + ' day' + (streak > 1 ? 's' : '') + ' streak'"></span>
+                        </span>
+                    </div>
+                </div>
+                
+                 {% else %}
+                <!-- Numeric/Duration Input -->
+                <div class="flex-shrink-0">
+                    <div class="relative" x-show="'{{ habit.habit_type }}' !== 'duration'">
+                        <input type="number" 
+                               x-model.number="value"
+                               @change="updateValue({{ habit.id }})"
+                               @keyup.enter="updateValue({{ habit.id }})"
+                               min="0"
+                               :class="completed ? 'border-green-500 text-green-600 dark:text-green-400' : 'border-gray-200 dark:border-gray-600'"
+                               class="w-20 h-12 text-center font-bold text-lg rounded-xl border-2 bg-gray-50 dark:bg-gray-700 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all touch-feedback"
+                               placeholder="0"
+                               step="{{ card.input_step }}">
+                        {% if card.target_display %}
+                        <span class="absolute -bottom-5 left-0 right-0 text-center text-xs text-gray-500 dark:text-gray-400">
+                            /{{ card.target_display }}{% if card.unit_label %} {{ card.unit_label }}{% endif %}
+                        </span>
+                        {% endif %}
+                    </div>
+
+                    {% if habit.habit_type == 'duration' %}
+                    <div class="w-36">
+                        <p class="text-center text-sm font-mono font-bold text-gray-800 dark:text-gray-200 mb-2"
+                           x-text="formatTimer(habitStates[{{ habit.id }}]?.timerSeconds || 0)"></p>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="button"
+                                    @click="startDurationTimer({{ habit.id }})"
+                                    :disabled="habitStates[{{ habit.id }}]?.timerRunning"
+                                    class="px-3 py-2 rounded-lg bg-primary-500 text-white text-xs font-semibold disabled:opacity-50">
+                                Start
+                            </button>
+                            <button type="button"
+                                    @click="stopDurationTimer({{ habit.id }})"
+                                    :disabled="!habitStates[{{ habit.id }}]?.timerRunning"
+                                    class="px-3 py-2 rounded-lg bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50">
+                                Stop
+                            </button>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+                
+                <!-- Habit Info -->
+                <div class="flex-1 min-w-0">
+                    <h3 class="font-semibold text-gray-900 dark:text-white truncate">{{ habit.name }}</h3>
+                    <div class="flex items-center gap-2 mt-1">
+                        <span class="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400">
+                            <i class="fas fa-tag text-xs"></i>
+                            {{ habit.category }}
+                        </span>
+                        {% if card.unit_label %}
+                        <span class="text-xs text-gray-500 dark:text-gray-400">{{ card.unit_label }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                
+                <!-- Status Indicator -->
+                <div class="flex-shrink-0">
+                    <div x-show="completed" 
+                         x-transition:enter="transition ease-out duration-200"
+                         x-transition:enter-start="opacity-0 scale-0"
+                         x-transition:enter-end="opacity-100 scale-100"
+                         class="w-10 h-10 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
+                        <i class="fas fa-check text-green-600 dark:text-green-400"></i>
+                    </div>
+                    <div x-show="!completed" 
+                         class="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
+                        <i class="fas fa-minus text-gray-400"></i>
+                    </div>
+                </div>
+                {% endif %}
+                
+                <!-- Edit Button -->
+                <a href="{{ url_for('habit.edit_habit', habit_id=habit.id) }}" 
+                   class="flex-shrink-0 w-8 h-8 rounded-lg bg-gray-100 dark:bg-gray-700 flex items-center justify-center text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors touch-feedback">
+                    <i class="fas fa-ellipsis-v text-xs"></i>
+                </a>
+            </div>
+            
+            <!-- Streak Bar for numeric habits -->
+            {% if habit.habit_type != 'checkbox' %}
+            <div class="mt-4 pt-3 border-t border-gray-100 dark:border-gray-700">
+                <div class="mb-2" x-show="progressText">
+                    <div class="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400 mb-1">
+                        <span>Progress</span>
+                        <span x-text="progressText"></span>
+                    </div>
+                    <div class="h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+                        <div class="h-full bg-gradient-to-r from-primary-500 to-primary-600 rounded-full transition-all duration-300"
+                             :style="`width: ${Math.min(progressPercentage, 100)}%`"></div>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between text-sm">
+                    <span class="text-gray-500 dark:text-gray-400">
+                        <i class="fas fa-fire text-orange-500 mr-1"></i>
+                        Current Streak
+                    </span>
+                    <span class="font-semibold text-orange-500 dark:text-orange-400" x-text="streak + ' days'"></span>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+        {% endfor %}
+    {% else %}
+        <!-- Empty State -->
+        <div class="text-center py-12">
+            <div class="w-20 h-20 mx-auto rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center mb-4">
+                <i class="fas fa-clipboard-list text-3xl text-gray-400"></i>
+            </div>
+            <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-2">No habits yet</h3>
+            <p class="text-gray-500 dark:text-gray-400 mb-6 text-sm">Start building better habits by adding your first one!</p>
+            <a href="{{ url_for('habit.add_habit') }}" 
+               class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-500 text-white font-semibold shadow-lg shadow-primary-500/30 hover:bg-primary-600 transition-colors touch-feedback">
+                <i class="fas fa-plus"></i>
+                Add Your First Habit
+            </a>
+        </div>
+    {% endif %}
+</div>
+
+<!-- Quick Stats -->
+    {% if habit_cards %}
+<div class="mt-6 grid grid-cols-2 gap-4">
+    <div class="bg-gradient-to-br from-orange-500 to-red-500 rounded-2xl p-4 text-white shadow-lg shadow-orange-500/30">
+        <div class="flex items-center gap-2 mb-1">
+            <i class="fas fa-fire text-orange-200"></i>
+            <span class="text-sm opacity-90">Best Streak</span>
+        </div>
+        <p class="text-2xl font-bold">
+            {{ longest_streak }}
+        </p>
+        <p class="text-xs opacity-75">days</p>
+    </div>
+    
+    <div class="bg-gradient-to-br from-primary-500 to-purple-500 rounded-2xl p-4 text-white shadow-lg shadow-primary-500/30">
+        <div class="flex items-center gap-2 mb-1">
+            <i class="fas fa-check-circle text-primary-200"></i>
+            <span class="text-sm opacity-90">Completed</span>
+        </div>
+        <p class="text-2xl font-bold">{{ completed_today }}</p>
+        <p class="text-xs opacity-75">habits today</p>
+    </div>
+</div>
+{% endif %}
+
+<!-- Categories Filter -->
+{% if categories and categories|length > 0 %}
+<div class="mt-6">
+    <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">Categories</h3>
+    <div class="flex flex-wrap gap-2">
+        {% for category in categories %}
+        <span class="px-3 py-1.5 rounded-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-sm text-gray-600 dark:text-gray-400">
+            {{ category }}
+        </span>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function habitTracker() {
+    return {
+        habitStates: {},
+
+        formatTimer(totalSeconds) {
+            const safeSeconds = Math.max(0, Number(totalSeconds || 0));
+            const hours = String(Math.floor(safeSeconds / 3600)).padStart(2, '0');
+            const minutes = String(Math.floor((safeSeconds % 3600) / 60)).padStart(2, '0');
+            const seconds = String(Math.floor(safeSeconds % 60)).padStart(2, '0');
+            return `${hours}:${minutes}:${seconds}`;
+        },
+
+        startDurationTimer(habitId) {
+            const state = this.habitStates[habitId];
+            if (!state || state.timerRunning) return;
+
+            state.timerRunning = true;
+            state.timerStartMs = Date.now();
+            const baseSeconds = Number(state.timerSeconds || 0);
+
+            state.timerInterval = setInterval(() => {
+                const elapsedSeconds = Math.floor((Date.now() - state.timerStartMs) / 1000);
+                state.timerSeconds = baseSeconds + elapsedSeconds;
+            }, 1000);
+        },
+
+        async stopDurationTimer(habitId) {
+            const state = this.habitStates[habitId];
+            if (!state || !state.timerRunning || !state.timerStartMs) return;
+
+            const elapsedMinutes = (Date.now() - state.timerStartMs) / 60000;
+
+            if (state.timerInterval) {
+                clearInterval(state.timerInterval);
+            }
+
+            state.timerRunning = false;
+            state.timerInterval = null;
+            state.timerStartMs = null;
+            state.timerSeconds = 0;
+
+            if (elapsedMinutes <= 0) return;
+
+            try {
+                const formData = new FormData();
+                formData.append('duration_minutes', elapsedMinutes.toFixed(2));
+
+                const response = await fetch(`/habit/add-duration/${habitId}`, {
+                    method: 'POST',
+                    body: formData,
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                });
+
+                const data = await response.json();
+                if (!data.success) return;
+
+                state.value = Number(data.value || state.value);
+                state.streak = data.streak;
+                state.completed = data.target_met;
+                state.progressPercentage = data.progress_percentage || 0;
+                state.progressText = data.progress_text || '';
+            } catch (error) {
+                console.error('Failed to save duration session:', error);
+            }
+        },
+        
+        async toggleCheckbox(habitId) {
+            const state = this.habitStates[habitId];
+            if (!state) return;
+            
+            state.loading = true;
+            
+            try {
+                const response = await fetch(`/habit/toggle/${habitId}`, {
+                    method: 'POST',
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    state.completed = data.completed;
+                    state.streak = data.streak;
+                    
+                    // Trigger haptic feedback
+                    if (navigator.vibrate) {
+                        navigator.vibrate(data.completed ? [20, 30] : 10);
+                    }
+                }
+            } catch (error) {
+                console.error('Failed to toggle habit:', error);
+            } finally {
+                state.loading = false;
+            }
+        },
+        
+        async updateValue(habitId) {
+            const state = this.habitStates[habitId];
+            if (!state) return;
+            
+            state.loading = true;
+            
+            try {
+                const formData = new FormData();
+                formData.append('value', state.value);
+                
+                const response = await fetch(`/habit/update-value/${habitId}`, {
+                    method: 'POST',
+                    body: formData,
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    state.streak = data.streak;
+                    state.completed = data.target_met;
+                    state.progressPercentage = data.progress_percentage || 0;
+                    state.progressText = data.progress_text || '';
+                    
+                    // Trigger haptic feedback
+                    if (navigator.vibrate && data.target_met) {
+                        navigator.vibrate([20, 30]);
+                    }
+                }
+            } catch (error) {
+                console.error('Failed to update habit value:', error);
+            } finally {
+                state.loading = false;
+            }
+        }
+    }
+}
+</script>
+{% endblock %}

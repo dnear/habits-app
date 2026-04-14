@@ -1,0 +1,17 @@
+# Habit Tracker - Flask Application Requirements
+# Python 3.8+ recommended
+
+# Flask and Extensions
+Flask==3.0.0
+Flask-SQLAlchemy==3.1.1
+Werkzeug==3.0.1
+
+# Production Server
+gunicorn==21.2.0
+
+# Database (SQLite is built-in, no additional packages needed)
+# SQLAlchemy is included with Flask-SQLAlchemy
+
+# Optional: For enhanced security
+# flask-talisman==1.1.0  # HTTPS/security headers
+# flask-limiter==3.5.0   # Rate limiting
